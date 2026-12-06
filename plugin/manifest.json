@@ -1,0 +1,14 @@
+{
+  "manifest_version": 2,
+  "name": "Zotero Desk 采集器",
+  "version": "0.1.0",
+  "description": "将 Zotero 个人库和群组库同步至本机 Zotero Desk。",
+  "applications": {
+    "zotero": {
+      "id": "desk-collector@local.zoterodesk",
+      "strict_min_version": "10.0",
+      "strict_max_version": "10.*",
+      "update_url": "https://127.0.0.1:27183/zotero-desk-updates.json"
+    }
+  }
+}
