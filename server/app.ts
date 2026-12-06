@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { Worker } from 'node:worker_threads';
 import { stripTypeScriptTypes } from 'node:module';
-import { ApiError, assetIdValid, requireValue } from './model.ts';
+import { ApiError, assetIdValid, hash, requireValue } from './model.ts';
 import { Store } from './store.ts';
 import { assetProcessor, saveAsset } from './assets.ts';
 import { seed } from './demo.ts';
@@ -19,18 +19,49 @@ if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('端口
 const host = '127.0.0.1:' + port;
 const origin = 'http://' + host;
 const directory = resolve(process.env.ZOTERO_DESK_HOME ?? join(homedir(),'Library','Application Support',demo ? 'Zotero Desk Demo' : 'Zotero Desk'));
-mkdirSync(directory,{recursive:true,mode:0o700});
-mkdirSync(join(directory,'jobs'),{recursive:true,mode:0o700});
-const pairingFile = join(directory,'pairing.txt');
-if (!existsSync(pairingFile)) writeFileSync(pairingFile,randomBytes(32).toString('hex') + '\n',{mode:0o600,flag:'wx'});
-const pair = readFileSync(pairingFile,'utf8').trim();
+const workspaceId = hash(directory);
 const session = randomBytes(32).toString('hex');
 const csrf = randomBytes(32).toString('hex');
 const database = join(directory,'library.sqlite');
-const store = new Store(database);
-if (demo) seed(store,directory);
 const streams = new Set<any>();
 const jobs = new Map<string,any>();
+
+async function runningDesk() {
+  try {
+    const options = { signal:AbortSignal.timeout(2000),redirect:'error' as const };
+    const page = await fetch(origin,options);
+    const cookie = /^desk=[a-f0-9]{64}(?=;|$)/.exec(page.headers.get('set-cookie') ?? '')?.[0];
+    await page.body?.cancel();
+    if (!page.ok || !cookie) return null;
+    const status = await fetch(origin + '/v1/session',{ ...options,headers:{cookie} });
+    if (!status.ok) { await status.body?.cancel(); return null; }
+    const info = await status.json();
+    if (typeof info.demo !== 'boolean' || !/^[a-f0-9]{64}$/.test(info.csrf)) return null;
+    return info;
+  } catch {
+    return null;
+  }
+}
+
+async function reportListenError(error: NodeJS.ErrnoException) {
+  if (error.code !== 'EADDRINUSE') {
+    console.error('本机服务未能绑定回环地址。',error.code);
+    return 1;
+  }
+  const running = await runningDesk();
+  const sameWorkspace = running?.workspaceId === workspaceId
+    || (!running?.workspaceId && !process.env.ZOTERO_DESK_HOME);
+  if (running?.demo === demo && sameWorkspace) {
+    const runningVersion = /^\d+\.\d+\.\d+$/.test(running.version) ? ' v' + running.version : '';
+    console.info('Zotero Desk' + runningVersion + ' 已在运行。请打开 ' + origin);
+    return 0;
+  }
+  const alternatePort = port === 27184 ? 27185 : 27184;
+  console.error('本机端口 ' + port + (running ? ' 已被另一个 Zotero Desk 实例占用。' : ' 已被其他服务占用。'));
+  console.error('可使用其他可用端口启动，例如 ZOTERO_DESK_PORT=' + alternatePort + ' ./' + (demo ? '样本库.command' : '启动.command'));
+  if (!demo) console.error('若改用其他端口，也请在 Zotero 采集器中更新本机地址。');
+  return 1;
+}
 
 function secretsMatch(actual: any, expected: string) {
   return typeof actual === 'string' && actual.length === expected.length
@@ -109,7 +140,6 @@ function startJob(kind: string,request: any) {
 
 const uiJS = stripTypeScriptTypes(readFileSync(join(root,'ui','client.ts'),'utf8'),{mode:'strip'});
 const uiHTML = readFileSync(join(root,'ui','index.html'),'utf8').replaceAll('__APP_VERSION__',version);
-const assetsLoop = assetProcessor(store,directory,join(root,'native','zotero-ocr'),ids => emit(ids));
 let activeSearches = 0;
 const server = createServer(async (req,res) => {
   const started = performance.now();
@@ -152,7 +182,7 @@ const server = createServer(async (req,res) => {
       if (method !== 'GET') requireValue(req.headers.origin === origin && secretsMatch(req.headers['x-csrf-token'],csrf),'写入会话已失效，请刷新页面。',403);
     }
     const api = path.match(/^\/v1\/(items|notes|assets|field-defs|note-categories|jobs)\/([^/]+)(?:\/(local|categories|download))?$/);
-    if (method === 'GET' && path === '/v1/session') return response(res,{ csrf,demo,version });
+    if (method === 'GET' && path === '/v1/session') return response(res,{ csrf,demo,version,workspaceId });
     if (method === 'GET' && path === '/v1/status') return response(res,{
       ...store.collections(),resources:store.all('SELECT status,count(*) AS count FROM assets GROUP BY status'),
       mergeConflicts:store.get("SELECT count(*) AS n FROM merge_log WHERE conflicts!='{}'").n,demo,
@@ -249,9 +279,26 @@ const server = createServer(async (req,res) => {
     else res.end();
   }
 });
+try {
+  await new Promise<void>((ready,fail) => {
+    server.once('error',fail);
+    server.listen(port,'127.0.0.1',() => {
+      server.off('error',fail);
+      ready();
+    });
+  });
+} catch (error) {
+  process.exit(await reportListenError(error));
+}
+
+mkdirSync(directory,{recursive:true,mode:0o700});
+mkdirSync(join(directory,'jobs'),{recursive:true,mode:0o700});
+const pairingFile = join(directory,'pairing.txt');
+if (!existsSync(pairingFile)) writeFileSync(pairingFile,randomBytes(32).toString('hex') + '\n',{mode:0o600,flag:'wx'});
+const pair = readFileSync(pairingFile,'utf8').trim();
+const store = new Store(database);
+if (demo) seed(store,directory);
+const assetsLoop = assetProcessor(store,directory,join(root,'native','zotero-ocr'),ids => emit(ids));
 const pulse = setInterval(() => { for (const client of streams) client.write(': keepalive\n\n'); },10000);
-server.listen(port,'127.0.0.1',() => console.info('Zotero Desk' + (demo ? '（样本库）' : '') + ' ' + origin));
-server.on('error',error => {
-  console.error('本机服务未能绑定回环地址。',error.code); process.exit(1);
-});
+console.info('Zotero Desk' + (demo ? '（样本库）' : '') + ' ' + origin);
 process.once('SIGTERM',() => { clearInterval(pulse); clearInterval(assetsLoop); for (const response of streams) response.end(); server.close(() => store.db.close()); });
