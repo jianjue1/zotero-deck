@@ -10,29 +10,54 @@
 <body>
   <div class="shell">
     <aside class="sidebar" aria-label="文库导航">
-      <div class="brand"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span><div><strong>Zotero Desk</strong><small>文献工作台 <span class="app-version">v__APP_VERSION__</span></small></div></div>
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><rect x="4.6" y="4" width="3.3" height="16" rx="1.65"/><rect x="10.35" y="4" width="3.3" height="16" rx="1.65"/><rect x="15.9" y="4.3" width="3.3" height="15.4" rx="1.65" transform="rotate(-18 17.55 12)"/></svg>
+        </span>
+        <div>
+          <strong>Zotero Desk</strong>
+          <small>文献工作台 <span class="app-version">v__APP_VERSION__</span></small>
+        </div>
+      </div>
       <div class="side-scroll">
         <div class="side-heading">工作台</div>
         <nav id="main-nav"></nav>
         <div class="side-heading">文献分类</div>
         <nav id="tree" aria-label="文献分类"></nav>
-        <div class="side-heading side-note">笔记类别 <button id="category-add" class="icon-button" title="新增笔记类别" aria-label="新增笔记类别">＋</button></div>
+        <div class="side-heading side-note">笔记类别
+          <button id="category-add" class="icon-button" title="新增笔记类别" aria-label="新增笔记类别">
+            <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></span>
+          </button>
+        </div>
         <nav id="categories" aria-label="笔记类别"></nav>
       </div>
-      <button class="sync-status" id="sync-status"><span class="status-dot"></span><span><strong>同步状态</strong><small>正在连接本机服务</small></span><span aria-hidden="true">›</span></button>
+      <button class="sync-status" id="sync-status">
+        <span class="status-dot"></span>
+        <span><strong>同步状态</strong><small>正在连接本机服务</small></span>
+        <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9.5 6.5 15 12l-5.5 5.5"/></svg></span>
+      </button>
     </aside>
     <main>
       <header class="topbar">
-        <button id="toggle-sidebar" class="button sidebar-toggle" aria-label="展开导航">☰</button>
+        <button id="toggle-sidebar" class="button sidebar-toggle" aria-label="展开导航">
+          <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M9.5 4.5v15"/></svg></span>
+        </button>
         <div class="breadcrumb" id="breadcrumb"><span>工作台</span><b>全部文献</b></div>
         <form id="quick-search" role="search">
-          <span class="icon search-icon" aria-hidden="true"></span>
+          <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg></span>
           <input id="quick-input" type="search" placeholder="搜索文献、批注或笔记" aria-label="全库搜索">
           <kbd>/</kbd>
         </form>
       </header>
       <section class="view" aria-labelledby="view-title">
-        <div class="view-heading"><div><p class="eyebrow" id="view-context">个人研究工作台</p><h1 id="view-title">全部文献</h1><p id="view-meta"></p></div><div id="view-actions" class="actions"></div></div>
+        <div class="view-heading">
+          <div>
+            <p class="eyebrow" id="view-context">个人研究工作台</p>
+            <h1 id="view-title">全部文献</h1>
+            <p id="view-meta"></p>
+          </div>
+          <div id="view-actions" class="actions"></div>
+        </div>
         <div id="notice" class="notice" hidden></div>
         <div id="controls" class="controls"></div>
         <div id="results" aria-live="polite"></div>
