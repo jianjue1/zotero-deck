@@ -12,6 +12,7 @@ import { assetProcessor, saveAsset } from './assets.ts';
 import { seed } from './demo.ts';
 
 const root = fileURLToPath(new URL('../',import.meta.url));
+const { version } = JSON.parse(readFileSync(join(root,'package.json'),'utf8'));
 const demo = process.argv.includes('--demo');
 const port = Number(process.env.ZOTERO_DESK_PORT ?? '27183');
 if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('端口无效。');
@@ -107,6 +108,7 @@ function startJob(kind: string,request: any) {
 }
 
 const uiJS = stripTypeScriptTypes(readFileSync(join(root,'ui','client.ts'),'utf8'),{mode:'strip'});
+const uiHTML = readFileSync(join(root,'ui','index.html'),'utf8').replaceAll('__APP_VERSION__',version);
 const assetsLoop = assetProcessor(store,directory,join(root,'native','zotero-ocr'),ids => emit(ids));
 let activeSearches = 0;
 const server = createServer(async (req,res) => {
@@ -116,7 +118,7 @@ const server = createServer(async (req,res) => {
   res.setHeader('X-Content-Type-Options','nosniff');
   res.setHeader('Referrer-Policy','no-referrer');
   res.setHeader('X-Frame-Options','DENY');
-  res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");
+  res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");
   try {
     requireValue(req.headers.host === host,'请使用应用的 127.0.0.1 地址。',421);
     const url = new URL(req.url,origin);
@@ -129,7 +131,7 @@ const server = createServer(async (req,res) => {
       res.setHeader('Set-Cookie','desk=' + session + '; HttpOnly; SameSite=Strict; Path=/');
       res.setHeader('Cache-Control','no-store');
       res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});
-      return res.end(readFileSync(join(root,'ui','index.html')));
+      return res.end(uiHTML);
     }
     if (method === 'GET' && path === '/client.js') {
       res.writeHead(200,{'Content-Type':'text/javascript; charset=utf-8','Cache-Control':'no-cache'});
@@ -138,6 +140,8 @@ const server = createServer(async (req,res) => {
     if (method === 'GET' && path === '/zotero-desk-updates.json') return response(res,{ addons:{} });
     if (method === 'GET' && path === '/favicon.ico') { res.writeHead(204); return res.end(); }
     if (method === 'GET' && path === '/desk.css') return file(res,join(root,'ui','desk.css'),'text/css; charset=utf-8');
+    const font = path.match(/^\/fonts\/(IBMPlexSansSC-(?:Regular|SemiBold|Bold)\.woff2)$/);
+    if (method === 'GET' && font) return file(res,join(root,'ui','fonts',font[1]),'font/woff2');
     const sync = path.startsWith('/v1/sync/');
     if (sync) {
       requireValue(!req.headers.origin || req.headers.origin === 'null','采集请求必须来自本机插件。',403);
@@ -148,7 +152,7 @@ const server = createServer(async (req,res) => {
       if (method !== 'GET') requireValue(req.headers.origin === origin && secretsMatch(req.headers['x-csrf-token'],csrf),'写入会话已失效，请刷新页面。',403);
     }
     const api = path.match(/^\/v1\/(items|notes|assets|field-defs|note-categories|jobs)\/([^/]+)(?:\/(local|categories|download))?$/);
-    if (method === 'GET' && path === '/v1/session') return response(res,{ csrf,demo });
+    if (method === 'GET' && path === '/v1/session') return response(res,{ csrf,demo,version });
     if (method === 'GET' && path === '/v1/status') return response(res,{
       ...store.collections(),resources:store.all('SELECT status,count(*) AS count FROM assets GROUP BY status'),
       mergeConflicts:store.get("SELECT count(*) AS n FROM merge_log WHERE conflicts!='{}'").n,demo,

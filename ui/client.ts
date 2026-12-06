@@ -80,9 +80,18 @@ const fieldNames = () => ['标题','作者','年份','出版物','评分','分�
 const empty = (title: string,detail = '',action?: HTMLElement) =>
   el('div',{class:'empty'},el('strong',{},title),detail && el('p',{},detail),action);
 
-function navLink(title: string,glyph: string,action: any,active=false) {
-  return el('button',{class:'side-link' + (active ? ' active' : ''),type:'button','aria-current':active ? 'page' : null,onclick:action},
-    ico(glyph),el('span',{class:'label',title},title));
+function navLink(title: string,glyph: string,action: any,active=false,depth=0,branch?: {open: boolean; toggle: () => void}) {
+  const expander = branch
+    ? el('button',{
+      type:'button',class:'side-expander','aria-expanded':String(branch.open),
+      'aria-label':(branch.open ? '折叠 ' : '展开 ') + title,onclick:branch.toggle,
+    })
+    : el('span',{'aria-hidden':'true'});
+  const row = el('div',{class:'side-row'},expander,
+    el('button',{class:'side-link' + (active ? ' active' : ''),type:'button','aria-current':active ? 'page' : null,onclick:action},
+      ico(glyph),el('span',{class:'label',title},title)));
+  row.style.setProperty('--side-indent', Math.min(depth,5) * 10 + 'px');
+  return row;
 }
 function choose(page: string, options: Attributes = {}) {
   stopSearch(false);
@@ -99,22 +108,29 @@ function renderNavigation() {
     navLink('全库搜索','⌕',() => choose('search'),state.page === 'search'),libraryView('unfiled','未分类文献','◇'),libraryView('trash','回收站','⊘'));
   const tree = (library: any,parent: string | null,seen: Set<string>) =>
     state.info.items.filter(row => row.libraryId === library.id && row.parentId === parent && !seen.has(row.id)).map(row => {
-      const children = state.info.items.some(child => child.parentId === row.id);
-      const expanded = state.expanded.has(row.id);
-      return el('div',{class:'tree-node'},el('div',{class:'node-line'},
-        children ? el('button',{type:'button',class:'icon-button','aria-expanded':String(expanded),'aria-label':'展开或折叠 ' + row.name,
-          onclick:() => { if (expanded) state.expanded.delete(row.id); else state.expanded.add(row.id); renderNavigation(); }},expanded?'⌄':'›')
-          : el('span',{class:'icon','aria-hidden':'true'}),
-        navLink(row.name,'□',() => choose('items',{collectionId:row.id,libraryId:library.id}),state.page==='items'&&state.collectionId===row.id)),
-        children && expanded && tree(library,row.id,new Set([...seen,row.id])));
+      const hasChildren = state.info.items.some(child => child.parentId === row.id);
+      const open = state.expanded.has(row.id);
+      const branch = hasChildren ? {open,toggle:() => {
+        if (open) state.expanded.delete(row.id);
+        else state.expanded.add(row.id);
+        renderNavigation();
+      }} : undefined;
+      return el('div',{},navLink(row.name,'□',() => choose('items',{collectionId:row.id,libraryId:library.id}),
+        state.page==='items'&&state.collectionId===row.id,seen.size+1,branch),
+        hasChildren && open && tree(library,row.id,new Set([...seen,row.id])));
     });
   replace(ui.tree,...state.info.libraries.map(lib => {
-    const closed = state.expanded.has('closed-' + lib.id);
-    return el('div',{},el('div',{class:'library-header'},
-      el('button',{type:'button',class:'icon-button','aria-expanded':String(!closed),'aria-label':'展开或折叠 ' + lib.title,
-        onclick:() => { if (closed) state.expanded.delete('closed-' + lib.id); else state.expanded.add('closed-' + lib.id); renderNavigation(); }},closed?'›':'⌄'),
-      navLink(lib.title,lib.library==='personal'?'▥':'▣',() => choose('items',{libraryId:lib.id}),state.libraryId===lib.id&&!state.collectionId&&state.page==='items')),
-      !closed && tree(lib,null,new Set()));
+    const closedKey = 'closed-' + lib.id;
+    const open = !state.expanded.has(closedKey);
+    const branch = {open,toggle:() => {
+      if (open) state.expanded.add(closedKey);
+      else state.expanded.delete(closedKey);
+      renderNavigation();
+    }};
+    const link = navLink(lib.title,lib.library==='personal'?'▥':'▣',() => choose('items',{libraryId:lib.id}),
+      state.libraryId===lib.id&&!state.collectionId&&state.page==='items',0,branch);
+    link.classList.add('side-library');
+    return el('div',{},link,open && tree(lib,null,new Set()));
   }));
   if (!state.info.libraries.length) add(ui.tree,navLink('连接 Zotero','＋',showStatus));
   replace(ui.categories,
