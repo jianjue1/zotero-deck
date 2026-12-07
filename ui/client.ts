@@ -22,7 +22,40 @@ function replace(target: HTMLElement,...children: any[]) {
 const button = (text: string,action: any,cls = '',attrs: Attributes = {}) => el('button',{
   type:'button',class:'button ' + cls,onclick:action,...attrs,
 },text);
-const ico = (glyph: string) => el('span',{class:'icon','aria-hidden':'true'},glyph);
+const iconPaths = {
+  documents:'M5 4h11a2 2 0 0 1 2 2v13H7a2 2 0 0 1-2-2V4Zm0 12a2 2 0 0 1 2-2h11M9 8h5',
+  note:'M5 4h14v11l-5 5H5V4Zm9 16v-5h5M8 8h8m-8 4h5',
+  search:'M16 16l4 4m-2-9a7 7 0 1 1-14 0 7 7 0 0 1 14 0Z',
+  unfiled:'M4 13l2-7h12l2 7v5H4v-5Zm0 0h5l1 2h4l1-2h5',
+  trash:'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 10v6m4-6v6',
+  folder:'M3 6h7l2 2h9v11H3V6Z',
+  library:'M4 5h4v14H4V5Zm4 0h4v14H8M15 5l3-1 3 14-3 1-3-14Z',
+  group:'M16 20v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2m14-6a4 4 0 0 1 3 4v2M13 7a3 3 0 1 1-6 0 3 3 0 0 1 6 0Zm3-3a3 3 0 0 1 0 6',
+  plus:'M12 5v14M5 12h14',
+  tag:'M3 4h8l10 10-7 7L3 10V4Zm4 4h.01',
+  file:'M6 3h8l4 4v14H6V3Zm8 0v5h4M9 12h6m-6 4h6',
+  attachment:'M9 12l5-5a3 3 0 0 1 4 4l-7 7a4 4 0 0 1-6-6l7-7m4 4-7 7',
+  chevron:'m10 6 6 6-6 6',
+  download:'M12 3v12m-4-4 4 4 4-4M5 17v4h14v-4',
+  palette:'M12 3a9 9 0 1 0 0 18h2a2 2 0 0 0 1-3.7 1.5 1.5 0 0 1 .8-2.8H18a3 3 0 0 0 3-3c0-4.7-4-8.5-9-8.5ZM7 11h.01M10 7h.01M15 7h.01M18 11h.01',
+};
+type IconName = keyof typeof iconPaths;
+function icon(name: IconName) {
+  const namespace = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(namespace,'svg');
+  svg.setAttribute('class','icon');
+  svg.setAttribute('viewBox','0 0 24 24');
+  svg.setAttribute('aria-hidden','true');
+  const path = document.createElementNS(namespace,'path');
+  path.setAttribute('d',iconPaths[name]);
+  svg.append(path);
+  return svg;
+}
+const actionButton = (name: IconName,text: string,action: any,cls = '',attrs: Attributes = {}) => {
+  const control = button(text,action,cls,attrs);
+  control.prepend(icon(name));
+  return control;
+};
 const label = (caption: string,input: HTMLElement) => el('label',{},caption,input);
 const option = (value: string,text: string,selected = false) => el('option',{value,selected},text);
 const select = (values: Array<[string,string]>,value: string,onchange: any,caption: string) =>
@@ -36,15 +69,17 @@ const state = {
   page:'items',view:'all',libraryId:'',collectionId:'',categoryId:'',recursive:false,independent:false,paperId:'',
   rating:'',sort:'added',direction:'desc',childrenOnly:false,rows:[],cursor:null,total:0,revision:0,lifetime:0,
   search:{pattern:'',mode:'keyword',filters:{},caseSensitive:false,multiline:false,dotAll:false},
-  activeSearch:null,lastSearch:null,expanded:new Set<string>(),status:'',loading:false,scroll:0,
+  activeSearch:null,lastSearch:null,expanded:new Set<string>(),status:'',loading:false,
 };
 const ui = {
-  nav:$('#main-nav'),tree:$('#tree'),categories:$('#categories'),heading:$('#view-title'),context:$('#view-context'),
+  nav:$('#main-nav'),tree:$('#tree'),categories:$('#categories'),heading:$('#view-title'),
   meta:$('#view-meta'),breadcrumb:$('#breadcrumb'),actions:$('#view-actions'),controls:$('#controls'),results:$('#results'),
   notice:$('#notice'),dialog:$('#dialog') as HTMLDialogElement,preview:$('#annotation-preview'),toast:$('#toast'),
   quick:$('#quick-input') as HTMLInputElement,
+  sidebar:$('#sidebar'),sidebarToggle:$('#toggle-sidebar'),scrim:$('.nav-scrim'),main:$('main'),
 };
 let toastTimer: any, refreshTimer: any, previewTimer: any, previewId:string|null=null, currentDialog: string | null = null;
+let itemTableObserver: ResizeObserver | undefined;
 function toast(message: string) {
   clearTimeout(toastTimer); ui.toast.textContent = message; ui.toast.hidden = false;
   toastTimer = setTimeout(() => { ui.toast.hidden = true; },3800);
@@ -80,7 +115,7 @@ const fieldNames = () => ['标题','作者','年份','出版物','评分','分�
 const empty = (title: string,detail = '',action?: HTMLElement) =>
   el('div',{class:'empty'},el('strong',{},title),detail && el('p',{},detail),action);
 
-function navLink(title: string,glyph: string,action: any,active=false,depth=0,branch?: {open: boolean; toggle: () => void}) {
+function navLink(title: string,glyph: IconName,action: any,active=false,depth=0,branch?: {open: boolean; toggle: () => void}) {
   const expander = branch
     ? el('button',{
       type:'button',class:'side-expander','aria-expanded':String(branch.open),
@@ -89,23 +124,32 @@ function navLink(title: string,glyph: string,action: any,active=false,depth=0,br
     : el('span',{'aria-hidden':'true'});
   const row = el('div',{class:'side-row'},expander,
     el('button',{class:'side-link' + (active ? ' active' : ''),type:'button','aria-current':active ? 'page' : null,onclick:action},
-      ico(glyph),el('span',{class:'label',title},title)));
+      icon(glyph),el('span',{class:'label',title},title)));
   row.style.setProperty('--side-indent', Math.min(depth,5) * 10 + 'px');
   return row;
+}
+function setSidebar(open: boolean) {
+  ui.sidebar.classList.toggle('show',open);
+  ui.scrim.hidden = !open;
+  ui.main.inert = open;
+  ui.sidebarToggle.setAttribute('aria-expanded',String(open));
+  ui.sidebarToggle.setAttribute('aria-label',open ? '收起导航' : '展开导航');
+  if (open) (ui.sidebar.querySelector<HTMLElement>('[aria-current="page"]') ?? ui.sidebar.querySelector<HTMLElement>('.side-link'))?.focus();
+  else ui.sidebarToggle.focus();
 }
 function choose(page: string, options: Attributes = {}) {
   stopSearch(false);
   state.lastSearch=null;
-  Object.assign(state,{page,view:'all',libraryId:'',collectionId:'',categoryId:'',paperId:'',independent:false,rating:'',rows:[],cursor:null,scroll:0},options);
-  $('.sidebar').classList.remove('show');
+  Object.assign(state,{page,view:'all',libraryId:'',collectionId:'',categoryId:'',paperId:'',independent:false,rating:'',rows:[],cursor:null},options);
+  if (!ui.scrim.hidden) setSidebar(false);
   renderNavigation();
   renderPage();
 }
 function renderNavigation() {
-  const libraryView = (view: string,label: string,glyph: string) => navLink(label,glyph,() => choose('items',{view}),
+  const libraryView = (view: string,label: string,glyph: IconName) => navLink(label,glyph,() => choose('items',{view}),
     state.page === 'items' && !state.libraryId && !state.collectionId && state.view === view);
-  ui.nav.replaceChildren(libraryView('all','全部文献','▤'),navLink('全部笔记','▧',() => choose('notes'),state.page === 'notes' && !state.categoryId && !state.independent),
-    navLink('全库搜索','⌕',() => choose('search'),state.page === 'search'),libraryView('unfiled','未分类文献','◇'),libraryView('trash','回收站','⊘'));
+  ui.nav.replaceChildren(libraryView('all','全部文献','documents'),navLink('全部笔记','note',() => choose('notes'),state.page === 'notes' && !state.categoryId && !state.independent),
+    navLink('全库搜索','search',() => choose('search'),state.page === 'search'),libraryView('unfiled','未分类文献','unfiled'),libraryView('trash','回收站','trash'));
   const tree = (library: any,parent: string | null,seen: Set<string>) =>
     state.info.items.filter(row => row.libraryId === library.id && row.parentId === parent && !seen.has(row.id)).map(row => {
       const hasChildren = state.info.items.some(child => child.parentId === row.id);
@@ -115,7 +159,7 @@ function renderNavigation() {
         else state.expanded.add(row.id);
         renderNavigation();
       }} : undefined;
-      return el('div',{},navLink(row.name,'□',() => choose('items',{collectionId:row.id,libraryId:library.id}),
+      return el('div',{},navLink(row.name,'folder',() => choose('items',{collectionId:row.id,libraryId:library.id}),
         state.page==='items'&&state.collectionId===row.id,seen.size+1,branch),
         hasChildren && open && tree(library,row.id,new Set([...seen,row.id])));
     });
@@ -127,16 +171,16 @@ function renderNavigation() {
       else state.expanded.delete(closedKey);
       renderNavigation();
     }};
-    const link = navLink(lib.title,lib.library==='personal'?'▥':'▣',() => choose('items',{libraryId:lib.id}),
+    const link = navLink(lib.title,lib.library==='personal'?'library':'group',() => choose('items',{libraryId:lib.id}),
       state.libraryId===lib.id&&!state.collectionId&&state.page==='items',0,branch);
     link.classList.add('side-library');
     return el('div',{},link,open && tree(lib,null,new Set()));
   }));
-  if (!state.info.libraries.length) add(ui.tree,navLink('连接 Zotero','＋',showStatus));
+  if (!state.info.libraries.length) add(ui.tree,navLink('连接 Zotero','plus',showStatus));
   replace(ui.categories,
-    ...state.info.categories.map(category => navLink(category.name,'◈',() => choose('notes',{categoryId:category.id}),state.page==='notes'&&state.categoryId===category.id)),
-    navLink('独立笔记','▱',() => choose('notes',{independent:true}),state.page==='notes'&&state.independent),
-    navLink('未分类笔记','◇',() => choose('notes',{categoryId:'uncategorized'}),state.page==='notes'&&state.categoryId==='uncategorized'));
+    ...state.info.categories.map(category => navLink(category.name,'tag',() => choose('notes',{categoryId:category.id}),state.page==='notes'&&state.categoryId===category.id)),
+    navLink('独立笔记','note',() => choose('notes',{independent:true}),state.page==='notes'&&state.independent),
+    navLink('未分类笔记','unfiled',() => choose('notes',{categoryId:'uncategorized'}),state.page==='notes'&&state.categoryId==='uncategorized'));
 }
 async function getInfo() {
   state.info = await api('/collections');
@@ -152,6 +196,7 @@ async function getInfo() {
   bar.querySelector('.status-dot').className = 'status-dot ' + (!state.demo && active.length ? busy ? 'busy' : 'online' : '');
 }
 function renderPage() {
+  itemTableObserver?.disconnect();
   state.lifetime++;
   state.loading = false;
   const {page,view,collectionId,categoryId,libraryId} = state;
@@ -168,16 +213,15 @@ function renderPage() {
   else if (collectionId) title = activeCollection()?.name ?? '文献分类';
   else if (libraryId) title = activeLibrary()?.title ?? '文库';
   ui.heading.textContent = title;
-  ui.context.textContent = context;
-  ui.breadcrumb.replaceChildren(el('span',{},'工作台'),el('b',{},title));
+  ui.breadcrumb.replaceChildren(el('span',{},context),el('b',{},title));
   ui.notice.hidden = !state.demo;
   ui.notice.textContent = state.demo ? '样本库 · 可试用评分、笔记分类、检索与导出。' : '';
   ui.meta.textContent = '';
   replace(ui.actions,);
-  if (page === 'items') add(ui.actions,button('＋ 自定义字段',() => editDefinition('field')),
-    button('↓ 导出',showExport,'primary',{disabled:view==='trash'}));
-  if (page === 'notes') add(ui.actions,button('管理类别',() => showDefinitions('category')),button('＋ 新增类别',() => editDefinition('category'),'primary'));
-  if (page === 'search') add(ui.actions,button('↓ 导出搜索结果',showExport,'primary',{id:'export-search',disabled:!state.lastSearch}));
+  if (page === 'items') add(ui.actions,actionButton('plus','自定义字段',() => editDefinition('field'),'tonal'),
+    actionButton('download','导出',showExport,'primary',{disabled:view==='trash'}));
+  if (page === 'notes') add(ui.actions,button('管理类别',() => showDefinitions('category')),actionButton('plus','新增类别',() => editDefinition('category'),'primary'));
+  if (page === 'search') add(ui.actions,actionButton('download','导出搜索结果',showExport,'primary',{id:'export-search',disabled:!state.lastSearch}));
   replace(ui.controls,);
   replace(ui.results,);
   if (page === 'items') {
@@ -200,7 +244,6 @@ async function reloadItems(more=false,preserve=false) {
   if (state.loading) { if (!more) refreshTimer = setTimeout(() => reloadItems(false,preserve),150); return; }
   state.loading = true;
   const cycle = state.lifetime;
-  if (!more && !preserve) state.scroll = 0;
   try {
     const data = await api('/items' + query({
       view:state.view,collectionId:state.collectionId,libraryId:state.libraryId,recursive:state.recursive,rating:state.rating,
@@ -209,7 +252,7 @@ async function reloadItems(more=false,preserve=false) {
     if (state.lifetime !== cycle) return;
     state.rows = more ? [...state.rows,...data.items] : data.items;
     state.cursor = data.nextCursor; state.total = data.total; state.revision = data.revision;
-    drawItems();
+    drawItems(more || preserve);
   } catch (error) { fail(error); } finally { if (state.lifetime === cycle) state.loading = false; }
 }
 function noteButton(count: number,row: any,categoryId='') {
@@ -259,10 +302,12 @@ function stars(row: any,onSaved?: any) {
   wrapper.ondblclick = event => event.stopPropagation();
   return wrapper;
 }
-function drawItems() {
+function drawItems(keepPosition = true) {
   if (state.page !== 'items') return;
+  itemTableObserver?.disconnect();
   const previous = ui.results.querySelector('.table-scroll');
-  if (previous) state.scroll = previous.scrollTop;
+  const scrollTop = keepPosition ? previous?.scrollTop ?? 0 : 0;
+  const scrollLeft = previous?.scrollLeft ?? 0;
   const fields = state.info.fields;
   const categories = state.info.categories.filter(cat => cat.config.pinned);
   const total = state.total;
@@ -273,34 +318,42 @@ function drawItems() {
       !state.info.libraries.length ? button('连接 Zotero',showStatus,'primary') : undefined));
     return;
   }
-  const head = (name:string,sort?:string) => el('div',{class:'grid-cell',role:'columnheader'},sort
+  const head = (name:string,sort?:string) => el('div',{class:'grid-cell',role:'columnheader',
+    'aria-sort':sort === state.sort ? (state.direction === 'asc' ? 'ascending' : 'descending') : null},sort
     ? el('button',{type:'button',class:'sort-button',onclick:() => {
       state.direction=state.sort===sort&&state.direction==='desc'?'asc':'desc';state.sort=sort;void reloadItems();
     }},name+(state.sort===sort?(state.direction==='asc'?' ↑':' ↓'):'')) : name);
   const heading = el('div',{class:'grid-layout grid-head',role:'row'},head('标题 / 作者','title'),head('年份','year'),head('出版物'),
     head('添加日期','added'),head('评分','rating'),head('PDF 批注'),head('笔记'),categories.map(category=>head(category.name)),
-    fields.map(field=>head(field.name)),el('div',{class:'grid-cell',role:'columnheader'},el('button',{class:'icon-button',type:'button',title:'新增字段','aria-label':'新增字段',onclick:()=>editDefinition('field')},'＋')));
-  const rows = el('div',{});
+    fields.map(field=>head(field.name)),el('div',{class:'grid-cell',role:'columnheader'},el('button',{class:'icon-button',type:'button',title:'新增字段','aria-label':'新增字段',onclick:()=>editDefinition('field')},icon('plus'))));
+  const top = el('div',{'aria-hidden':'true'});
+  const bottom = el('div',{'aria-hidden':'true'});
+  const rows = el('div',{role:'rowgroup'},bottom);
   const scroller = el('div',{class:'table-scroll',role:'table','aria-label':'文献表格','aria-rowcount':total + 1},heading,rows);
-  scroller.style.setProperty('--columns','minmax(220px,1.65fr) 54px minmax(96px,.7fr) 92px 91px minmax(144px,1.15fr) 55px'
-    + ' 76px'.repeat(categories.length) + ' minmax(94px,.75fr)'.repeat(fields.length) + ' 39px');
-  scroller.style.setProperty('--table-min',(791 + 76*categories.length + 94*fields.length)+'px');
+  scroller.style.setProperty('--columns','minmax(224px,1.65fr) 52px minmax(104px,.7fr) 90px 88px minmax(142px,1.15fr) 52px'
+    + ' 68px'.repeat(categories.length) + ' minmax(86px,.75fr)'.repeat(fields.length) + ' 36px');
+  scroller.style.setProperty('--table-min',(788 + 68*categories.length + 86*fields.length)+'px');
   const footer = el('div',{class:'footer'},el('span',{},'已载入 ' + state.rows.length + ' / ' + total),
     state.cursor && button('加载更多',() => reloadItems(true),'sm'));
   replace(ui.results,el('div',{class:'panel'},scroller,footer));
-  scroller.scrollTop = state.scroll;
+  const rowHeight = parseFloat(getComputedStyle(scroller).getPropertyValue('--row-height'));
+  bottom.style.height = state.rows.length * rowHeight + 'px';
+  scroller.scrollTop = scrollTop;
+  scroller.scrollLeft = scrollLeft;
   let rangeStart = -1, rangeEnd = -1;
   function renderVisible() {
-    const start = Math.max(0,Math.floor(scroller.scrollTop / 72) - 3);
-    const viewHeight = Math.max(scroller.clientHeight,window.innerHeight - scroller.getBoundingClientRect().top - 65);
-    const end = Math.min(state.rows.length,Math.ceil((scroller.scrollTop+viewHeight)/72) + 3);
+    const start = Math.max(0,Math.floor(scroller.scrollTop / rowHeight) - 3);
+    const viewHeight = scroller.clientHeight - heading.offsetHeight;
+    const end = Math.min(state.rows.length,Math.ceil((scroller.scrollTop + viewHeight) / rowHeight) + 3);
     if (rangeStart===start && rangeEnd===end) return;
     rangeStart=start;rangeEnd=end;
-    const top = el('div',{'aria-hidden':'true'}), bottom = el('div',{'aria-hidden':'true'});
-    top.style.height = start*72+'px';bottom.style.height=(state.rows.length-end)*72+'px';
+    top.style.height = start * rowHeight + 'px';
+    bottom.style.height = (state.rows.length - end) * rowHeight + 'px';
     rows.replaceChildren(top,...state.rows.slice(start,end).map((row,index)=>renderItemRow(row,fields,categories,start+index)),bottom);
   }
-  scroller.addEventListener('scroll',() => {state.scroll=scroller.scrollTop;renderVisible();},{passive:true});
+  scroller.addEventListener('scroll',renderVisible,{passive:true});
+  itemTableObserver = new ResizeObserver(renderVisible);
+  itemTableObserver.observe(scroller);
   renderVisible();
 }
 function renderItemRow(row:any,fields:any[],categories:any[],index:number) {
@@ -314,14 +367,14 @@ function renderItemRow(row:any,fields:any[],categories:any[],index:number) {
   return el('div',{class:'grid-layout grid-row',role:'row',tabindex:0,'aria-rowindex':index+2,
     ondblclick:(event:any)=>{if (!event.target.closest('button,input,select,a')) void showCard(row.id);},
     onkeydown:(event:any)=>{if (event.key==='Enter'&&event.target===event.currentTarget) void showCard(row.id);},
-  },cell(el('span',{class:'doc-icon','aria-hidden':'true'},row.kind==='attachment'?'▱':'▤'),el('button',{class:'title-button',type:'button',onclick:()=>showCard(row.id)},
+  },cell(el('span',{class:'doc-icon','aria-hidden':'true'},icon(row.kind==='attachment'?'attachment':'file')),el('button',{class:'title-button',type:'button',onclick:()=>showCard(row.id)},
     el('span',{class:'row-title',title},title),el('span',{class:'row-sub'},authors(row.creators)|| (row.kind==='attachment'?'独立附件':'—')))),
   cell(row.year == null ? '—' : String(row.year)),cell(el('span',{class:'publication small-text',title:row.publication},row.publication||'—')),
   cell(el('span',{class:'small-text'},date(row.dateAdded))),cell(stars(row)),cell(preview),
   cell(noteButton(state.childrenOnly ? row.childNoteCount : row.noteCount,row)),categories.map(category=>cell(
     noteButton(row.noteCounts[category.id]?.[state.childrenOnly?'child':'all'] ?? 0,row,category.id))),
   fields.map(field=>cell(el('button',{class:'annotation-cell',type:'button',onclick:()=>editField(row,field),'aria-label':'编辑 ' + field.name},
-    renderValue(field,row.local.fields[field.id],true)))),cell(el('span',{class:'muted'},'›')));
+    renderValue(field,row.local.fields[field.id],true)))),cell(el('span',{class:'row-chevron'},icon('chevron'))));
 }
 function showPreview(anchor: HTMLElement,row:any,expanded=false) {
   previewId=row.id;
@@ -366,6 +419,52 @@ function showDialog(title:string,narrow=false,key='dialog') {
   return body;
 }
 ui.dialog.addEventListener('close',()=>{if (!ui.dialog.open) currentDialog=null;});
+
+const defaultThemeColor = '#5745a1';
+const themePresets = [
+  {name:'默认紫', color:defaultThemeColor},
+  {name:'海蓝', color:'#278bdc'},
+  {name:'青绿', color:'#16a085'},
+  {name:'玫瑰', color:'#dc577b'},
+];
+const themeStorageKey = 'zotero-desk.theme-color';
+
+function applyThemeColor(color: string) {
+  const root = document.documentElement;
+  if (color === defaultThemeColor) {
+    delete root.dataset.theme;
+    root.style.removeProperty('--theme-color');
+  } else {
+    root.dataset.theme = 'custom';
+    root.style.setProperty('--theme-color',color);
+  }
+}
+
+function showTheme() {
+  const body = showDialog('主题颜色',true,'theme');
+  const currentColor = document.documentElement.style.getPropertyValue('--theme-color') || defaultThemeColor;
+  const custom = el('input',{type:'color',value:currentColor,oninput:() => chooseColor(custom.value)}) as HTMLInputElement;
+  const presets = themePresets.map(({name,color}) => {
+    const swatch = el('span',{class:'theme-swatch','aria-hidden':'true'});
+    swatch.style.backgroundColor = color;
+    const control = button(name,() => chooseColor(color),'theme-preset',{'aria-pressed':String(color === currentColor)});
+    control.prepend(swatch);
+    return control;
+  });
+  function chooseColor(color: string) {
+    applyThemeColor(color);
+    if (custom.value !== color) custom.value = color;
+    presets.forEach((control,index) => control.setAttribute('aria-pressed',String(themePresets[index].color === color)));
+    try {
+      localStorage.setItem(themeStorageKey,color);
+    } catch {
+      // Storage may be disabled. The active page still uses the chosen color.
+    }
+  }
+  add(body,el('div',{class:'theme-presets',role:'group','aria-label':'预设主题色'},presets),
+    el('label',{class:'theme-picker'},'自定义颜色',custom));
+}
+
 function formError(node: HTMLElement,error: any) { node.textContent = [error.message,error.detail].filter(Boolean).join(' '); }
 function renderValue(def:any,value:any,compact=false) {
   if (value == null || value === '') return el('span',{class:'muted'},'—');
@@ -771,12 +870,28 @@ $('#quick-search').addEventListener('submit',event=>{
 });
 $('#sync-status').onclick=showStatus;
 $('#category-add').onclick=()=>editDefinition('category');
-$('#toggle-sidebar').onclick=()=>$('.sidebar').classList.toggle('show');
+const themeButton = $('#theme-button');
+themeButton.prepend(icon('palette'));
+themeButton.onclick=showTheme;
+try {
+  const savedColor = localStorage.getItem(themeStorageKey)?.toLowerCase();
+  if (savedColor && /^#[0-9a-f]{6}$/.test(savedColor)) applyThemeColor(savedColor);
+} catch {
+  // Keep the default theme when browser storage is unavailable.
+}
+ui.sidebarToggle.onclick=()=>setSidebar(true);
+ui.scrim.onclick=()=>setSidebar(false);
+matchMedia('(max-width: 680px)').addEventListener('change',event=>{
+  if (!event.matches && !ui.scrim.hidden) setSidebar(false);
+});
 document.addEventListener('keydown',event=>{
   if(event.key==='/'&&!event.altKey&&!event.ctrlKey&&!event.metaKey&&!ui.dialog.open&&!event.target.closest('input,textarea,select,[contenteditable]')){
     event.preventDefault();ui.quick.focus();
   }
-  if(event.key==='Escape')ui.preview.hidden=true;
+  if(event.key==='Escape'){
+    ui.preview.hidden=true;
+    if(!ui.dialog.open&&!ui.scrim.hidden)setSidebar(false);
+  }
 });
 async function boot(){
   try{

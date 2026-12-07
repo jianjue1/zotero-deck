@@ -1,7 +1,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import { readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
-import { ApiError, assetIdValid, firstLine, json, normalize, objectId, parseTarget,
+import { ApiError, assetIdValid, firstLine, json, normalize, notePreview, objectId, parseTarget,
   previewQuote, publicLibraryId, readNote, requireValue, safeIdentifier, sourceURL } from './model.ts';
 import type { Change } from './model.ts';
 
@@ -519,8 +519,8 @@ export class Store {
   }
   noteSummary(row: any) {
     const parsed = json(this.get('SELECT parsed FROM note_render WHERE id=?', row.id)?.parsed, { blocks: [] });
-    return { id: row.id, title: row.title, parentId: row.parent, libraryId: row.libraryId, modified: row.data.dateModified,
-      excerpt: parsed.blocks[0]?.text ?? '', categories: this.categories(row.id), tags: row.data.tags ?? [] };
+    return { id: row.id, ...notePreview(row.title, parsed.blocks), parentId: row.parent, libraryId: row.libraryId,
+      modified: row.data.dateModified, categories: this.categories(row.id), tags: row.data.tags ?? [] };
   }
   note(id: string) {
     const row = this.row(id);

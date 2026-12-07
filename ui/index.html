@@ -4,16 +4,16 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Zotero Desk · 文献工作台</title>
-  <link rel="stylesheet" href="/desk.css?v=__APP_VERSION__">
+  <link rel="stylesheet" href="/desk.css?v=__APP_VERSION__&amp;theme=md3-light">
   <script type="module" src="/client.js?v=__APP_VERSION__"></script>
 </head>
 <body>
   <div class="shell">
-    <aside class="sidebar" aria-label="文库导航">
+    <aside class="sidebar" id="sidebar" aria-label="文库导航">
       <div class="brand"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span><div><strong>Zotero Desk</strong><small>文献工作台 <span class="app-version">v__APP_VERSION__</span></small></div></div>
       <div class="side-scroll">
         <div class="side-heading">工作台</div>
-        <nav id="main-nav"></nav>
+        <nav id="main-nav" aria-label="工作台"></nav>
         <div class="side-heading">文献分类</div>
         <nav id="tree" aria-label="文献分类"></nav>
         <div class="side-heading side-note">笔记类别 <button id="category-add" class="icon-button" title="新增笔记类别" aria-label="新增笔记类别">＋</button></div>
@@ -21,18 +21,22 @@
       </div>
       <button class="sync-status" id="sync-status"><span class="status-dot"></span><span><strong>同步状态</strong><small>正在连接本机服务</small></span><span aria-hidden="true">›</span></button>
     </aside>
+    <div class="nav-scrim" hidden></div>
     <main>
       <header class="topbar">
-        <button id="toggle-sidebar" class="button sidebar-toggle" aria-label="展开导航">☰</button>
+        <button id="toggle-sidebar" class="icon-button sidebar-toggle" type="button" aria-label="展开导航" aria-controls="sidebar" aria-expanded="false"><span class="menu-icon" aria-hidden="true"></span></button>
         <div class="breadcrumb" id="breadcrumb"><span>工作台</span><b>全部文献</b></div>
-        <form id="quick-search" role="search">
-          <span class="icon search-icon" aria-hidden="true"></span>
-          <input id="quick-input" type="search" placeholder="搜索文献、批注或笔记" aria-label="全库搜索">
-          <kbd>/</kbd>
-        </form>
+        <div class="topbar-tools">
+          <form id="quick-search" role="search">
+            <span class="icon search-icon" aria-hidden="true"></span>
+            <input id="quick-input" type="search" placeholder="搜索文献、批注或笔记" aria-label="全库搜索">
+            <kbd>/</kbd>
+          </form>
+          <button id="theme-button" class="button text" type="button" aria-label="主题颜色" aria-haspopup="dialog" title="主题颜色"><span>主题</span></button>
+        </div>
       </header>
       <section class="view" aria-labelledby="view-title">
-        <div class="view-heading"><div><p class="eyebrow" id="view-context">个人研究工作台</p><h1 id="view-title">全部文献</h1><p id="view-meta"></p></div><div id="view-actions" class="actions"></div></div>
+        <div class="view-heading"><div><h1 id="view-title">全部文献</h1><p id="view-meta"></p></div><div id="view-actions" class="actions"></div></div>
         <div id="notice" class="notice" hidden></div>
         <div id="controls" class="controls"></div>
         <div id="results" aria-live="polite"></div>

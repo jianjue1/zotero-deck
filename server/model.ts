@@ -24,7 +24,35 @@ export function previewQuote(value = '') {
   return result.join('');
 }
 
-export const firstLine = (value = '') => String(value).split(/\r\n|[\n\r\u2028\u2029]/).map(x => x.trim()).find(Boolean) ?? '';
+const lineBreak = /\r\n|[\n\r\u2028\u2029]/;
+export const firstLine = (value = '') => String(value).split(lineBreak).map(x => x.trim()).find(Boolean) ?? '';
+
+export function notePreview(title: string, blocks: { text: string }[]) {
+  const compact = (text: string) => text.replace(/\s+/g, ' ').trim();
+  const sourceTitle = compact(title);
+  // Zotero truncates generated note titles to 120 characters.
+  const matchesTitle = (text: string) => sourceTitle === compact(text) || sourceTitle === compact(text.slice(0, 120));
+  let first = true;
+  for (const block of blocks) {
+    const lines = block.text.split(lineBreak);
+    for (const raw of lines) {
+      const line = raw.trim();
+      if (!line) continue;
+      if (first) {
+        first = false;
+        if (matchesTitle(line)) continue;
+        // Zotero can flatten HTML line breaks when it generates the title.
+        if (lines.length > 1 && matchesTitle(lines.join(' '))) {
+          title = line;
+          continue;
+        }
+      }
+      return { title, excerpt: line };
+    }
+  }
+  return { title, excerpt: '' };
+}
+
 const htmlTags = new Set('p h1 h2 h3 h4 h5 h6 div span section strong b em i u s del sub sup mark a ul ol li dl dt dd blockquote table thead tbody tfoot tr td th pre code br hr figure figcaption'.split(' '));
 const discard = new Set('script style template iframe object embed noscript form svg math'.split(' '));
 const blockTags = new Set('p h1 h2 h3 h4 h5 h6 li dt dd blockquote tr pre figcaption'.split(' '));

@@ -110,6 +110,33 @@ test('T05 独立笔记引用、图片、标签与人工分类共存、HTML 允�
   assert.equal(db.note(child).links[0].line,0);
 });
 
+test('笔记卡片的正文预览从标题后的非空行开始',t=>{
+  const {db}=fixture(t);
+  const longFirstLine = '标题'.repeat(70);
+  batch(db,[
+    upsert(db,'NOTE0001',{title:'重要性评级： ★★★★☆',html:'<p>重要性评级：&nbsp; ★★★★☆</p><p><br></p><p>实验结论<br>第三行</p>'}),
+    upsert(db,'NOTE0002',{title:'方法摘要 样本来源 第三行',html:'<p>方法摘要<br><br>样本来源<br>第三行</p>'}),
+    upsert(db,'NOTE0003',{title:longFirstLine.slice(0,120),html:`<h2>${longFirstLine}</h2><p>引文分析 <a href="zotero://select/library/items/PAPER001">原文</a></p>`}),
+    upsert(db,'NOTE0004',{title:'只有标题',html:'<p>只有标题</p>'}),
+  ]);
+  const notes = db.listNotes({}).items;
+  const excerpt = (key: string) => notes.find(note => note.id === id(key))?.excerpt;
+  assert.equal(excerpt('NOTE0001'),'实验结论');
+  assert.equal(excerpt('NOTE0002'),'样本来源');
+  assert.equal(notes.find(note => note.id === id('NOTE0002'))?.title,'方法摘要');
+  assert.equal(excerpt('NOTE0003'),'引文分析 原文');
+  assert.equal(excerpt('NOTE0004'),'');
+
+  const paperNotes = db.card(id('PAPER001')).notes;
+  assert.equal(paperNotes.find(note => note.id === id('NOTE0001'))?.excerpt,'实验结论');
+  assert.equal(paperNotes.find(note => note.id === id('NOTE0003'))?.excerpt,'引文分析 原文');
+  assert.equal(db.note(id('NOTE0001')).excerpt,'实验结论');
+  assert.match(db.note(id('NOTE0001')).html,/重要性评级/);
+
+  batch(db,[upsert(db,'NOTE0004',{title:'另设的标题',html:'<p>第一行正文<br>后续内容</p>'})]);
+  assert.equal(db.note(id('NOTE0004')).excerpt,'第一行正文');
+});
+
 test('T06 中文短词、Unicode 大小写、跨字段、正则、位置和取消',t=>{
   const {db}=fixture(t);
   assert.ok(searchPage(db,{pattern:'癌'}).items.some(row=>row.id===id('PAPER003')));
